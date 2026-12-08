@@ -42,9 +42,9 @@ Design details are documented in [DESIGN.md](DESIGN.md). Security hardening deta
 
 Run `cache-windows-arm64` on `main` before starting builders. It also runs daily at 03:23 UTC and on pushes to `main` that change either the cache or builder workflow. It needs no LUCI environment approval or credentials.
 
-The cache workflow downloads and SHA-256 verifies `llvm-mingw`, then downloads the pinned `pywin32` wheel for the runner's Python version. Compiler cache keys include the version and archive hash; wheel cache keys include the Python and `pywin32` versions. Both workflows must use matching dependency pins and cache paths.
+The cache workflow downloads and SHA-256 verifies `llvm-mingw`, then downloads the pinned `pywin32` wheel for the runner's Python version. Compiler cache keys include the version and archive hash; wheel cache keys include the Python and `pywin32` versions. Both workflows cache `llvm-mingw` and `pywin32-wheels` relative to `GITHUB_WORKSPACE`, so a runner on a different drive can restore them.
 
-Builders only restore these caches, and install `pywin32` offline from the cached wheels. `cache-mode: read` makes this restriction enforceable by GitHub's cache service, independently of `GITHUB_TOKEN` permissions. The population workflow uses `cache-mode: write` to allow both restores and saves. A missing cache fails the builder before Swarming user creation or credential handling; rerun `cache-windows-arm64` on `main` after cache eviction or a runner Python update. The older compiler and pip cache keys are not reused, so this workflow must populate the new keys once when this change is deployed.
+Builders only restore these caches, and install `pywin32` offline from the cached wheels. `cache-mode: read` makes this restriction enforceable by GitHub's cache service, independently of `GITHUB_TOKEN` permissions. The population workflow uses `cache-mode: write` to allow both restores and saves. A missing cache fails the builder before Swarming user creation or credential handling; rerun `cache-windows-arm64` on `main` after cache eviction or a runner Python update. The workspace-relative caches use new `v2` keys; let the cache workflow populate both on `main` before retrying builders.
 
 ## LUCI builder setup
 

@@ -37,6 +37,9 @@ def main():
     for name in PINS:
         if reader[name] != writer[name]:
             sys.exit(f"{name} mismatch: reader {reader[name]!r}, writer {writer[name]!r}")
+    for name in ("LLVM_MINGW_DIR", "PYWIN32_WHEEL_DIR"):
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", reader[name]):
+            sys.exit(f"{name} must be a directory name directly under the workspace, got {reader[name]!r}")
     for path in sorted(CACHE_PATHS):
         if restore_keys[path] != save_keys[path]:
             sys.exit(f"Cache key mismatch for {path}: reader {restore_keys[path]!r}, writer {save_keys[path]!r}")

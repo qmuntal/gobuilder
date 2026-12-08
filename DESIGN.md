@@ -235,7 +235,7 @@ Result: updates are explicit diffs in workflow files.
 
 ### `llvm-mingw`
 
-Decision: the cache workflow downloads and verifies `llvm-mingw`, then caches `C:\llvm-mingw` by `LLVM_MINGW_VERSION` and `LLVM_MINGW_SHA256`. The builder only restores that cache and adds the compiler to the process and Machine paths.
+Decision: the cache workflow downloads and verifies `llvm-mingw`, then caches the workspace-relative `llvm-mingw` directory by `LLVM_MINGW_VERSION` and `LLVM_MINGW_SHA256`. The builder adds the restored compiler's absolute `bin` directory to the process and Machine paths and grants `swarming` read and execute access to the toolchain.
 
 Rationale: Go's CGO tests on Windows need a MinGW-compatible C toolchain, and the GitHub-hosted runner does not provide the same CIPD-provisioned compiler layout as LUCI builders.
 
@@ -259,7 +259,7 @@ Result: a missing interpreter fails the setup step before Swarming user creation
 
 ### `pywin32`
 
-Decision: `pywin32` is pinned by `PYWIN32_VERSION` in both Windows ARM64 workflows and mirrored in `.github/requirements-builder-windows-arm64.txt` for Dependabot. The cache workflow uses `pip download --only-binary=:all:` to populate `C:\pywin32-wheels`, keyed by the Python and `pywin32` versions. The builder installs from the restored wheels with `--no-index`.
+Decision: `pywin32` is pinned by `PYWIN32_VERSION` in both Windows ARM64 workflows and mirrored in `.github/requirements-builder-windows-arm64.txt` for Dependabot. The cache workflow uses `pip download --only-binary=:all:` to populate `pywin32-wheels` under the workspace, keyed by the Python and `pywin32` versions. The builder installs from the restored wheels with `--no-index`.
 
 Rationale: `bootstrapswarm.exe` needs Python Windows integration, but the builder workflow should not check out the repository just to read a dependency file. The requirements file exists as update metadata.
 
@@ -271,7 +271,7 @@ Decision: runtime dependency pins live in the workflow environment; Dependabot-v
 
 Rationale: the builder workflow is intentionally self-contained. Update automation should not force the credentialed builder job to depend on checked-out repository files.
 
-Result: updates to mirrored dependencies require metadata and both runtime workflow pin changes. A read-only PR check compares the shared pins and the actual `with.path` and `with.key` values of the writer and restore steps. New cache keys must be populated before the corresponding builders can start.
+Result: updates to mirrored dependencies require metadata and both runtime workflow pin changes. A read-only PR check requires workspace-relative cache directories and compares the shared pins and the actual `with.path` and `with.key` values of the writer and restore steps. New cache keys must be populated before the corresponding builders can start.
 
 ## Runner Preparation
 

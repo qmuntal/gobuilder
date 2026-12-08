@@ -23,10 +23,10 @@ jobs:
     runs-on: windows-11-arm
     env:
       LLVM_MINGW_VERSION: "20250514"
-      LLVM_MINGW_DIR: C:\llvm-mingw
+      LLVM_MINGW_DIR: llvm-mingw
       LLVM_MINGW_SHA256: d5b609a7f2857eac0c035e290a77012e177f58444f5cfa27c649d766c2d8c1d1
       PYWIN32_VERSION: "312"
-      PYWIN32_WHEEL_DIR: C:\pywin32-wheels
+      PYWIN32_WHEEL_DIR: pywin32-wheels
     defaults:
       run:
         shell: pwsh
@@ -37,13 +37,14 @@ jobs:
         timeout-minutes: 10
         with:
           path: ${{ env.LLVM_MINGW_DIR }}
-          key: llvm-mingw-windows-arm64-${{ env.LLVM_MINGW_VERSION }}-${{ env.LLVM_MINGW_SHA256 }}
+          key: llvm-mingw-windows-arm64-v2-${{ env.LLVM_MINGW_VERSION }}-${{ env.LLVM_MINGW_SHA256 }}
 
       - name: Install llvm-mingw toolchain
         if: steps.cache-llvm-mingw.outputs.cache-hit != 'true'
         timeout-minutes: 20
         run: |
-          $archive = "llvm-mingw-$($env:LLVM_MINGW_VERSION)-ucrt-aarch64.zip"
+          $releaseDir = "llvm-mingw-$($env:LLVM_MINGW_VERSION)-ucrt-aarch64"
+          $archive = "$releaseDir.zip"
           $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/$($env:LLVM_MINGW_VERSION)/${archive}"
           $archivePath = Join-Path $env:RUNNER_TEMP $archive
 
@@ -54,14 +55,14 @@ jobs:
             throw "$archive SHA256 mismatch: got $actualHash, want $env:LLVM_MINGW_SHA256"
           }
 
-          Write-Host "Extracting to $env:LLVM_MINGW_DIR"
-          Expand-Archive -Path $archivePath -DestinationPath "C:\"
-          Rename-Item "C:\llvm-mingw-$($env:LLVM_MINGW_VERSION)-ucrt-aarch64" $env:LLVM_MINGW_DIR
+          Write-Host "Extracting $archive into $env:GITHUB_WORKSPACE"
+          Expand-Archive -Path $archivePath -DestinationPath $env:GITHUB_WORKSPACE
+          Rename-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $releaseDir) -NewName $env:LLVM_MINGW_DIR
 
       - name: Check llvm-mingw toolchain
         timeout-minutes: 2
         run: |
-          & (Join-Path $env:LLVM_MINGW_DIR "bin\gcc.exe") --version
+          & (Join-Path $env:GITHUB_WORKSPACE $env:LLVM_MINGW_DIR "bin\gcc.exe") --version
 
       - name: Locate Python
         id: python
@@ -86,10 +87,11 @@ jobs:
         timeout-minutes: 10
         with:
           path: ${{ env.PYWIN32_WHEEL_DIR }}
-          key: pywin32-windows-arm64-${{ steps.python.outputs.version }}-${{ env.PYWIN32_VERSION }}
+          key: pywin32-windows-arm64-v2-${{ steps.python.outputs.version }}-${{ env.PYWIN32_VERSION }}
 
       - name: Download pywin32 wheels
         if: steps.cache-pywin32.outputs.cache-hit != 'true'
         timeout-minutes: 5
         run: |
-          & $env:PYTHON_EXE -m pip download --disable-pip-version-check --only-binary=:all: --dest "$env:PYWIN32_WHEEL_DIR" "pywin32==$env:PYWIN32_VERSION"
+          $wheelDir = Join-Path $env:GITHUB_WORKSPACE $env:PYWIN32_WHEEL_DIR
+          & $env:PYTHON_EXE -m pip download --disable-pip-version-check --only-binary=:all: --dest $wheelDir "pywin32==$env:PYWIN32_VERSION"
