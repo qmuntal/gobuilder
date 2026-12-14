@@ -101,12 +101,12 @@ func (queue Queue) JobsInQueue(ctx context.Context) (int, error) {
 // builder from the one selected by the queue filter.
 func (queue Queue) BusyBots(ctx context.Context) (map[string]time.Time, error) {
 	bots := make(map[string]time.Time)
-	err := queue.visitBuildPages(ctx, "STARTED", "", "startTime,infra.swarming.botDimensions", func(builds []searchBuild) {
+	// Task details are a protobuf Struct, so the field mask cannot select individual dimensions.
+	const fields = "startTime,infra.swarming.botDimensions,infra.backend.task.details"
+	err := queue.visitBuildPages(ctx, "STARTED", "", fields, func(builds []searchBuild) {
 		for _, build := range builds {
-			for _, dim := range build.Infra.Swarming.BotDimensions {
-				if dim.Key == "id" && dim.Value != "" && build.StartTime.After(bots[dim.Value]) {
-					bots[dim.Value] = build.StartTime
-				}
+			if id := build.botID(); id != "" && build.StartTime.After(bots[id]) {
+				bots[id] = build.StartTime
 			}
 		}
 	})
@@ -253,6 +253,15 @@ type searchBuild struct {
 	Builder   builderID `json:"builder"`
 	StartTime time.Time `json:"startTime"`
 	Infra     struct {
+		Backend struct {
+			Task struct {
+				Details struct {
+					BotDimensions struct {
+						IDs []string `json:"id"`
+					} `json:"bot_dimensions"`
+				} `json:"details"`
+			} `json:"task"`
+		} `json:"backend"`
 		Swarming struct {
 			BotDimensions []struct {
 				Key   string `json:"key"`
@@ -260,4 +269,16 @@ type searchBuild struct {
 			} `json:"botDimensions"`
 		} `json:"swarming"`
 	} `json:"infra"`
+}
+
+func (build searchBuild) botID() string {
+	if ids := build.Infra.Backend.Task.Details.BotDimensions.IDs; len(ids) == 1 && ids[0] != "" {
+		return ids[0]
+	}
+	for _, dim := range build.Infra.Swarming.BotDimensions {
+		if dim.Key == "id" && dim.Value != "" {
+			return dim.Value
+		}
+	}
+	return ""
 }

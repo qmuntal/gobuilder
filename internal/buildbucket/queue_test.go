@@ -3,6 +3,7 @@ package buildbucket
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -103,18 +104,19 @@ func TestBusyBotsUsesActualBotAndLatestStartedBuild(testingContext *testing.T) {
 			testingContext.Error(err)
 		}
 		if query.Predicate.Status != "STARTED" || query.Predicate.Builder != (builderID{Project: "golang", Bucket: "ci"}) ||
-			query.Mask.Fields != "startTime,infra.swarming.botDimensions" {
+			query.Mask.Fields != "startTime,infra.swarming.botDimensions,infra.backend.task.details" {
 			testingContext.Errorf("unexpected running-build query: %+v", query)
 		}
 		switch query.PageToken {
 		case "":
 			_, _ = w.Write([]byte(`{"builds":[
 					{"startTime":"2026-01-01T10:00:00Z","infra":{"swarming":{"botDimensions":[{"key":"id","value":"fleet--01"}]}}},
-					{"startTime":"2026-01-01T10:05:00Z","infra":{"swarming":{"taskDimensions":[{"key":"id","value":"requested-only"}]}}}
+					{"startTime":"2026-01-01T10:05:00Z","infra":{"swarming":{"taskDimensions":[{"key":"id","value":"requested-only"}]},"backend":{"task":{"details":{"bot_dimensions":{"os":["Windows"]}}}}}}
 				],"nextPageToken":"next"}`))
 		case "next":
 			_, _ = w.Write([]byte(`{"builds":[
-					{"startTime":"2026-01-01T10:04:00Z","infra":{"swarming":{"botDimensions":[{"key":"os","value":"Windows"},{"key":"id","value":"fleet--01"}]}}}
+					{"startTime":"2026-01-01T10:04:00Z","infra":{"backend":{"task":{"details":{"bot_dimensions":{"id":["fleet--01"],"os":["Windows"]}}}}}},
+					{"startTime":"2026-01-01T10:02:00Z","infra":{"swarming":{"botDimensions":[{"key":"os","value":"Windows"},{"key":"id","value":"fleet--02"}]}}}
 				]}`))
 		default:
 			http.Error(w, "unexpected page", http.StatusBadRequest)
@@ -131,9 +133,12 @@ func TestBusyBotsUsesActualBotAndLatestStartedBuild(testingContext *testing.T) {
 	if err != nil {
 		testingContext.Fatal(err)
 	}
-	want := time.Date(2026, 1, 1, 10, 4, 0, 0, time.UTC)
-	if len(bots) != 1 || !bots["fleet--01"].Equal(want) {
-		testingContext.Fatalf("busy bots = %v, want only fleet--01 started at %v", bots, want)
+	want := map[string]time.Time{
+		"fleet--01": time.Date(2026, 1, 1, 10, 4, 0, 0, time.UTC),
+		"fleet--02": time.Date(2026, 1, 1, 10, 2, 0, 0, time.UTC),
+	}
+	if !maps.EqualFunc(bots, want, time.Time.Equal) {
+		testingContext.Fatalf("busy bots = %v, want %v", bots, want)
 	}
 }
 
