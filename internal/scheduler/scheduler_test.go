@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/qmuntal/gobuilder/internal/githubactions"
@@ -19,10 +20,14 @@ type fakeJobQueue struct {
 	jobs    int
 	bots    map[string]time.Time
 	busyErr error
+	onRead  func() (int, error)
 	onBusy  func()
 }
 
 func (queue fakeJobQueue) JobsInQueue(_ context.Context) (int, error) {
+	if queue.onRead != nil {
+		return queue.onRead()
+	}
 	return queue.jobs, nil
 }
 
@@ -78,6 +83,98 @@ func (dispatcher blockingDispatcher) DispatchWorkflow(ctx context.Context, dispa
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+func TestPollZeroDurationChecksOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		checks := 0
+		queue := fakeJobQueue{onRead: func() (int, error) {
+			checks++
+			return 0, nil
+		}}
+		if err := Poll(t.Context(), Config{Queue: queue}, 0); err != nil {
+			t.Fatal(err)
+		}
+		if checks != 1 || time.Since(start) != 0 {
+			t.Fatalf("got %d checks in %v, want one immediate check", checks, time.Since(start))
+		}
+	})
+}
+
+func TestPollRejectsNegativeDuration(t *testing.T) {
+	if err := Poll(t.Context(), Config{Queue: fakeJobQueue{}}, -time.Second); err == nil {
+		t.Fatal("Poll accepted a negative duration")
+	}
+}
+
+func TestPollChecksForNewWorkEveryMinute(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		checks := 0
+		queue := fakeJobQueue{onRead: func() (int, error) {
+			if got, want := time.Since(start), time.Duration(checks)*time.Minute; got != want {
+				t.Fatalf("check %d started at %v, want %v", checks, got, want)
+			}
+			checks++
+			time.Sleep(10 * time.Second)
+			if checks == 2 {
+				return 1, nil
+			}
+			return 0, nil
+		}}
+		dispatcher := &recordingDispatcher{}
+		if err := Poll(t.Context(), Config{Queue: queue, Dispatcher: dispatcher, MaxJobs: 1}, 3*time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		if checks != 3 || time.Since(start) != 2*time.Minute+10*time.Second {
+			t.Fatalf("got %d checks in %v, want 3 in 2m10s", checks, time.Since(start))
+		}
+		if got := len(dispatcher.recordedRequests()); got != 1 {
+			t.Fatalf("dispatched %d builders, want 1", got)
+		}
+	})
+}
+
+func TestPollSlowChecks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		checks := 0
+		queue := fakeJobQueue{onRead: func() (int, error) {
+			checks++
+			time.Sleep(95 * time.Second)
+			return 0, nil
+		}}
+		if err := Poll(t.Context(), Config{Queue: queue, MaxJobs: 1}, 30*time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		if checks != 19 || time.Since(start) != 30*time.Minute+5*time.Second {
+			t.Fatalf("got %d checks in %v, want 19 in 30m5s", checks, time.Since(start))
+		}
+	})
+}
+
+func TestPollStopsOnError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		wantErr := errors.New("queue unavailable")
+		queue := fakeJobQueue{onRead: func() (int, error) { return 0, wantErr }}
+		if err := Poll(t.Context(), Config{Queue: queue}, 2*time.Minute); !errors.Is(err, wantErr) || time.Since(start) != 0 {
+			t.Fatalf("Poll() returned %v after %v, want immediate queue error", err, time.Since(start))
+		}
+	})
+}
+
+func TestPollCancelsWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		err := Poll(ctx, Config{Queue: fakeJobQueue{}}, 2*time.Minute)
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 5*time.Second {
+			t.Fatalf("Poll() returned %v after %v, want deadline exceeded after 5s", err, time.Since(start))
+		}
+	})
 }
 
 func TestRunCapsDispatchesAtMaximum(testingContext *testing.T) {

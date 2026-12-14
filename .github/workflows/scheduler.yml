@@ -61,9 +61,10 @@ jobs:
         run: go build -o scheduler ./cmd/scheduler
 
       - name: Dispatch builder jobs
-        timeout-minutes: 10
+        timeout-minutes: 35
         run: >
           ./scheduler
+          --poll=${{ github.event_name == 'schedule' && '30m' || '0' }}
           --github-api-url "${{ github.api_url }}"
           --github-token "${{ github.token }}"
           --repository "${{ github.repository }}"

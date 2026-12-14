@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/qmuntal/gobuilder/internal/buildbucket"
 	"github.com/qmuntal/gobuilder/internal/githubactions"
@@ -43,7 +44,7 @@ func run() error {
 		Ref:        options.ref,
 	}
 
-	_, err = scheduler.Run(context.Background(), scheduler.Config{
+	config := scheduler.Config{
 		Queue:             jobQueue,
 		Dispatcher:        workflowDispatcher,
 		RunCounter:        workflowDispatcher,
@@ -52,12 +53,13 @@ func run() error {
 		BotHostnamePrefix: options.botHostnamePrefix,
 		DryRun:            options.dryRun,
 		Output:            os.Stdout,
-	})
-	return err
+	}
+	return scheduler.Poll(context.Background(), config, options.poll)
 }
 
 type options struct {
 	maxJobs                int
+	poll                   time.Duration
 	dryRun                 bool
 	githubAPIURL           string
 	githubToken            string
@@ -83,6 +85,7 @@ func parseOptions(args []string) (options, error) {
 
 	flags := flag.NewFlagSet("scheduler", flag.ContinueOnError)
 	flags.Var(optionalInt{value: &parsedOptions.maxJobs}, "max-jobs", "maximum active builder workflow slots")
+	flags.DurationVar(&parsedOptions.poll, "poll", 0, "check the queue every minute for this duration (0 for a single check)")
 	flags.BoolVar(&parsedOptions.dryRun, "dry-run", parsedOptions.dryRun, "print dispatch count without starting builder workflows")
 	flags.StringVar(&parsedOptions.githubAPIURL, "github-api-url", parsedOptions.githubAPIURL, "GitHub API base URL")
 	flags.StringVar(&parsedOptions.githubToken, "github-token", parsedOptions.githubToken, "GitHub token used to dispatch builder workflows")

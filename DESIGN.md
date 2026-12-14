@@ -6,7 +6,7 @@ The system provides temporary Windows ARM64 LUCI Swarming capacity for the Go pr
 
 ## Components
 
-- `scheduler` workflow: runs every 5 minutes and can also be started manually. It builds and runs `cmd/scheduler` on Ubuntu.
+- `scheduler` workflow: builds and starts `cmd/scheduler` on Ubuntu, enabling polling only for scheduled runs.
 - `builder-windows-arm64` workflow: starts a Windows ARM64 runner and registers it as a LUCI Swarming bot.
 - `cache-windows-arm64` workflow: populates compiler and Python-wheel caches without the LUCI environment.
 - `verify-dependency-pins` workflow: checks dependency pins, cache paths, and exact reader/writer key expressions on every relevant pull request.
@@ -18,7 +18,7 @@ The system provides temporary Windows ARM64 LUCI Swarming capacity for the Go pr
 ## Runtime Flow
 
 1. GitHub starts the `scheduler` workflow on the 5-minute cron or by manual dispatch.
-2. The workflow checks out the repository, sets up Go, builds `cmd/scheduler`, and runs it.
+2. The workflow checks out the repository, sets up Go, builds `cmd/scheduler`, and runs it once. The Go scheduler performs steps 3-5 for each check.
 3. The scheduler queries Buildbucket for `SCHEDULED` Go LUCI builds.
 4. If work is queued and capacity is enabled, the scheduler queries GitHub Actions for active runs of the target builder workflow.
 5. The scheduler accounts for incoming bots, consulting `STARTED` Buildbucket builds when needed, and dispatches one builder workflow run per selected free slot.
@@ -36,11 +36,11 @@ Result: scheduling policy is centralized in one workflow, while builder workflow
 
 ### Scheduler Cadence
 
-Decision: the scheduler workflow uses `*/5 * * * *`.
+Decision: keep `*/5 * * * *` as the wakeup schedule. Scheduled runs pass `--poll=30m` to the Go scheduler. It checks the queue immediately, then once per minute for up to 30 minutes, even when the queue is empty. Manual runs pass `--poll=0`, the CLI default, for a single check.
 
-Rationale: GitHub scheduled workflows do not support a practical cadence below 5 minutes. The scheduler therefore treats 5 minutes as the polling granularity and accepts GitHub scheduling delay or throttling.
+Rationale: GitHub can delay or skip scheduled starts. Polling within a run lets the scheduler refill slots without waiting for another cron event. A nonempty poll normally makes ten GitHub listing requests, or about 600 per hour at this cadence, before dispatches, pagination, and retries.
 
-Result: capacity reacts within the limits of GitHub scheduled workflow delivery. Manual dispatch remains available for testing or intervention.
+Result: checks run serially, measuring the interval from the start of each check. A slow check never overlaps another, and a failed check fails the step. The dispatch step has a 35-minute timeout to let the final check finish.
 
 ### Builder Workflow Dispatch Only
 
@@ -161,7 +161,7 @@ Result: scheduler-dispatched runs use the configured range starting at `01`; ad 
 
 Decision: the `scheduler` workflow uses one GitHub Actions concurrency group named `scheduler` with `cancel-in-progress: false`.
 
-Rationale: overlapping scheduler runs could observe the same active-run state and request the same free slots. Queueing later scheduler runs preserves their work instead of cancelling them mid-flight.
+Rationale: overlapping scheduler runs could observe the same active-run state and request the same free slots. A later trigger does not interrupt the active polling window. GitHub may replace a pending run with a newer one.
 
 Result: only one scheduler run allocates builder slots at a time.
 
@@ -343,11 +343,11 @@ Effect: the GitHub and LUCI reads are not an atomic snapshot. A new run or rerun
 
 ### Scheduled Wakeups Are Best Effort
 
-Limitation: the scheduler cannot guarantee exact 5-minute execution.
+Limitation: the scheduler cannot guarantee uninterrupted one-minute polling.
 
 Reason: GitHub scheduled workflows can be delayed, skipped, or throttled.
 
-Effect: capacity may lag behind LUCI queue growth during GitHub scheduling delays.
+Effect: if no scheduler run is pending when a polling window ends, capacity may lag behind LUCI queue growth until the next run starts.
 
 ## Non-Goals
 

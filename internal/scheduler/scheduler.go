@@ -44,6 +44,38 @@ type Result struct {
 	Dispatched int
 }
 
+// Poll checks immediately, then once a minute for the given duration.
+// A zero duration checks once. The last check may finish after the window.
+func Poll(ctx context.Context, config Config, duration time.Duration) error {
+	if duration < 0 {
+		return fmt.Errorf("poll duration must be zero or greater")
+	}
+	start := time.Now()
+	deadline := start.Add(duration)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if _, err := Run(ctx, config); err != nil {
+			return err
+		}
+
+		next := start.Add(time.Minute)
+		if !next.Before(deadline) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Until(next)):
+		}
+		start = time.Now()
+		if !start.Before(deadline) {
+			return nil
+		}
+	}
+}
+
 func Run(ctx context.Context, config Config) (Result, error) {
 	if config.Queue == nil {
 		return Result{}, fmt.Errorf("queue is required")

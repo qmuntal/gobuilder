@@ -4,7 +4,7 @@
 
 This repository has the following workflows:
 
-- `scheduler` is declared with a 5-minute cron and can also be started manually. It runs the Go scheduler in `cmd/scheduler`. GitHub may delay or throttle scheduled workflows.
+- `scheduler` uses a 5-minute cron to start `cmd/scheduler` with `--poll=30m`. The Go scheduler checks the queue immediately, then every minute for up to 30 minutes. Manual runs check once. GitHub may delay or throttle scheduled starts.
 - `builder-windows-arm64` is started by the scheduler and starts a LUCI Swarming bot.
 - `cache-windows-arm64` populates the compiler and Python-wheel caches without using the LUCI environment.
 - `verify-dependency-pins` checks dependency pins, cache paths, and exact reader/writer key expressions on every PR that changes the relevant files.
@@ -16,6 +16,7 @@ The `scheduler` workflow uses a single GitHub Actions concurrency group, so over
 The scheduler counts queued Go LUCI builds by querying Buildbucket, the backend used by https://ci.chromium.org/ui/p/golang. It counts `SCHEDULED` builds in the `golang/ci` builder bucket, then starts up to the configured maximum number of `builder-windows-arm64` workflow runs.
 
 - `--max-jobs`: maximum active builder workflow slots, default `5`
+- `--poll`: how long to repeat the queue check once per minute (e.g. `30m`); `0` (default) checks once
 - `--workflow`: required GitHub Actions workflow file or ID to dispatch
 - `--bot-hostname-prefix`: base LUCI hostname before `--NN`, default `windows-arm64-azure-qmuntal`. Set the `bot_hostname_prefix` workflow input when targeting a different fleet.
 - `--buildbucket-project`: LUCI project to query, default `golang`
